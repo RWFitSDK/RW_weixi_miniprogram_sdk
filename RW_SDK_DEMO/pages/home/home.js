@@ -4,7 +4,7 @@ const { formatTime } = require("../../utils/format");
 
 Page({
   data: {
-    demoVersion: "V1.0.8_261103",
+    demoVersion: "V1.1.1_261130",
     boundDevice: null,
     connectionState: "disconnected",
     healthCards: [],
@@ -62,10 +62,10 @@ Page({
       const latestState = bleManager.snapshot();
       this.setData({ healthCards: getHealthCards(latestState.boundDevice, latestState.realtimeHealth, latestState.healthRecords) });
       wx.showToast({
-        title: result.failedTypes.length
+        title: result.interrupted ? "同步中断" : result.failedTypes.length
           ? `同步完成，${result.failedTypes.length}项失败`
           : "同步完成",
-        icon: result.failedTypes.length ? "none" : "success",
+        icon: result.interrupted || result.failedTypes.length ? "none" : "success",
       });
     } catch (error) {
       if (this.pageUnloaded || error.reason === "CANCELLED") return;

@@ -348,7 +348,7 @@ class BleManager {
             this.intentionalDisconnectIds.delete(deviceId);
             return;
           }
-          this.handleDisconnected("设备连接已断开");
+          this.handleDisconnected("设备连接已断开", { sdkLogged: true });
         },
         onStage: (stage) => {
           if (task.cancelled || this.connectionTask !== task) return;
@@ -481,11 +481,12 @@ class BleManager {
     const sdk = this.sdk;
     if (deviceId) this.markIntentionalDisconnect(deviceId);
     if (sdk) await sdk.disconnect("用户断开连接").catch(() => undefined);
-    this.disposeRuntime("用户断开连接");
+    this.disposeRuntime("用户断开连接", true);
     this.patch({ connectionState: "disconnected" });
   }
 
   async unbind() {
+    this.healthSyncRun = null;
     await this.disconnect();
     storage.clearBoundDevice();
     this.activeDeviceId = "";
@@ -643,15 +644,21 @@ class BleManager {
     const deviceId = this.state.boundDevice.deviceId;
     const sdk = this.sdk;
     this.patch({ healthSyncing: true, healthSyncProgress: 0, error: "" });
+    // 此标记属于本轮任务，不依赖断开通知和 Promise 的先后顺序。
+    const syncRun = {};
+    this.healthSyncRun = syncRun;
+    let progressValue = 0;
     this.log("开始同步全部健康数据");
     const task = sdk.syncAllHealthData({
       onProgress: (progress) => {
+        progressValue = progress.percent;
         if (this.sdk === sdk && this.state.boundDevice && this.state.boundDevice.deviceId === deviceId) {
           this.patch({ healthSyncProgress: progress.percent });
         }
       },
     }).then((result) => {
-      if (this.sdk !== sdk || !this.state.boundDevice || this.state.boundDevice.deviceId !== deviceId) {
+      const interrupted = result.interrupted === true;
+      if (this.healthSyncRun !== syncRun || (!interrupted && this.sdk !== sdk) || !this.state.boundDevice || this.state.boundDevice.deviceId !== deviceId) {
         throw new BleClientError({ code: "CANCELLED", reason: "CANCELLED", message: "健康数据同步已取消" });
       }
       let recordCount = 0;
@@ -661,20 +668,19 @@ class BleManager {
         healthRecords[type] = records.slice().sort((first, second) => second.measuredAt - first.measuredAt);
         recordCount += records.length;
       });
-      const lastHealthSyncAt = Date.now();
       this.patch({
         healthRecords,
         healthRevision: this.state.healthRevision + 1,
-        lastHealthSyncAt,
-        healthSyncProgress: 100,
+        lastHealthSyncAt: interrupted ? this.state.lastHealthSyncAt : Date.now(),
+        healthSyncProgress: interrupted ? progressValue : 100,
       });
       const failedTypes = Object.keys(result.errors);
       this.log(
-        failedTypes.length
+        interrupted ? "健康数据同步中断" : failedTypes.length
           ? `健康数据同步完成，${failedTypes.length} 项失败`
           : `健康数据同步完成，共 ${recordCount} 条`,
       );
-      return { recordCount, failedTypes, result };
+      return { recordCount, failedTypes, result, interrupted };
     }).finally(() => {
       if (this.healthSyncPromise !== task) return;
       this.healthSyncPromise = null;
@@ -766,8 +772,10 @@ class BleManager {
     }
   }
 
-  handleDisconnected(reason) {
+  handleDisconnected(reason, { sdkLogged = false } = {}) {
     if (this.state.connectionState === "disconnected") return;
+    // dispose/cancel 可能同步回调断开，先认领这次断开，只提示一次。
+    this.patch({ connectionState: "disconnected", error: reason });
     // 在途连接任务随断连立即终止：后续读取、绑定保存与状态回写不再继续。
     const task = this.connectionTask;
     if (task) {
@@ -778,9 +786,8 @@ class BleManager {
       this.connectingDeviceId = "";
       task.rejectCancelled(new BleClientError({ code: "CANCELLED", reason: "CANCELLED", message: `连接已断开：${reason}` }));
     }
-    this.disposeRuntime(reason);
-    this.patch({ connectionState: "disconnected", error: reason });
-    this.log(reason);
+    this.disposeRuntime(reason, true);
+    this.log(reason, !sdkLogged);
     if (wx.showToast) wx.showToast({ title: reason, icon: "none", duration: 2500 });
   }
 
@@ -816,10 +823,13 @@ class BleManager {
     });
   }
 
-  disposeRuntime(reason) {
+  disposeRuntime(reason, preserveSyncResult = false) {
     if (this.sdk) this.sdk.dispose(reason);
     this.sdk = null;
-    this.healthSyncPromise = null;
+    if (!preserveSyncResult) {
+      this.healthSyncRun = null;
+      this.healthSyncPromise = null;
+    }
     if (this.deviceEventUnsubscribe) this.deviceEventUnsubscribe();
     this.deviceEventUnsubscribe = null;
     if (this.state.activeMeasurementType || Object.keys(this.state.realtimeHealth).length) {
@@ -830,7 +840,7 @@ class BleManager {
       });
     }
     if (this.state.healthSyncing) {
-      this.patch({ healthSyncing: false, healthSyncProgress: 0 });
+      this.patch(preserveSyncResult ? { healthSyncing: false } : { healthSyncing: false, healthSyncProgress: 0 });
     }
     if (this.state.workoutRealtime.activityTime || this.state.workoutRealtime.steps) {
       this.patch({
@@ -840,9 +850,9 @@ class BleManager {
     }
   }
 
-  log(message) {
+  log(message, printToConsole = true) {
     const line = `${new Date().toLocaleTimeString()} ${message}`;
-    console.log("[rwsdk-demo]", line);
+    if (printToConsole) console.log("[rwsdk-demo]", line);
     this.patch({ logs: [line, ...this.state.logs].slice(0, 100) });
   }
 

@@ -3,7 +3,7 @@ export interface SdkLog {
 	/** Unix毫秒时间戳。 */
 	timestamp: number;
 	type: "send" | "receive" | "connection" | "error";
-	/** 收发为不含6字节帧头的十六进制载荷，其它事件为简短描述。 */
+	/** 收发为不含6字节帧头的十六进制载荷（设备密码指令内容脱敏），其它事件为简短描述。 */
 	message: string;
 }
 export type SdkLogCallback = (log: SdkLog) => void;
@@ -358,7 +358,7 @@ export interface MeasurementSessionResult {
 	/** 检测类型(HealthMeasurementType 低字节)。 */
 	healthType: number;
 	success: boolean;
-	/** device=设备结束帧; timeout=70s超时; error=开始指令失败。 */
+	/** device=设备结束帧; timeout=测量超时; error=测量出错。 */
 	reason: "device" | "timeout" | "error";
 	/** 检测结束结果码：0正常，9未佩戴；旧固件无该字节为 undefined。 */
 	endResult?: number;
@@ -372,6 +372,10 @@ export interface MeasurementSessionHandlers {
 	onStarted?: () => void;
 	onData?: (records: HealthRecord[]) => void;
 	onFinished: (result: MeasurementSessionResult) => void;
+}
+interface TelinkBurstRead {
+	promise: Promise<void>;
+	cancel(): void;
 }
 /** 设备基础设置使用的数据模型。 */
 export interface MonitorSchedule {
@@ -432,6 +436,8 @@ export interface SyncAllHealthOptions {
 	onProgress?: (progress: HealthSyncProgress) => void;
 }
 export interface SyncAllHealthResult {
+	/** 本轮因断链提前结束；records 仍含已完成项目。 */
+	interrupted?: boolean;
 	records: Partial<Record<HealthDataType, HealthRecord[]>>;
 	errors: Partial<Record<HealthDataType, string>>;
 }
