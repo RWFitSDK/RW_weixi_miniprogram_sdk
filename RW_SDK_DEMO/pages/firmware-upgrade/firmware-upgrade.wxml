@@ -56,8 +56,8 @@
   </view>
 
   <view class="progress-card">
-    <view class="progress-header"><text>{{statusText}}</text><text>{{progress}}%</text></view>
-    <view class="progress-track"><view class="progress-fill" style="width: {{progress}}%"></view></view>
+    <view class="progress-header"><text>{{statusText}}</text><text wx:if="{{!verifying}}">{{progress}}%</text></view>
+    <view wx:if="{{!verifying}}" class="progress-track"><view class="progress-fill" style="width: {{progress}}%"></view></view>
   </view>
 
   <button
@@ -65,5 +65,5 @@
     loading="{{upgrading}}"
     disabled="{{upgrading || !connected || !selectedId}}"
     bindtap="startUpgrade"
-  >{{upgrading ? '正在升级' : '开始固件升级'}}</button>
+  >{{verifying ? '正在校验固件' : (upgrading ? '正在升级' : '开始固件升级')}}</button>
 </view>

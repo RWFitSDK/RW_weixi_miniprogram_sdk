@@ -4,7 +4,7 @@
 
 RW BLE 微信小程序 SDK 用于在微信小程序中搜索、连接 RW 智能戒指，读取设备信息、配置设备功能、同步健康数据、控制多运动、获取传感器原始数据及执行 OTA 升级。
 
-当前 SDK 版本：`RW_SDK_V2.0.0_20261130`。
+当前 SDK 版本：`RW_SDK_V2.0.0_20261212`。
 
 #### 1.1 适用平台与语言
 
@@ -302,7 +302,7 @@ wx.setStorageSync("boundDevice", { ...bound, deviceId: sdk.deviceId, supportMenu
 ##### 3.2.1.0 Get SDK Version
 
 ```js
-const version = sdk.getSDKVersion(); // "RW_SDK_V2.0.0_20261130"
+const version = sdk.getSDKVersion(); // "RW_SDK_V2.0.0_20261212"
 
 // 也可以通过顶层接口或常量读取：
 const RWSDK = require("./sdk/rw-ble-sdk.min.js");
@@ -1599,6 +1599,10 @@ console.log("PPG 采样率:", sampleRate, "Hz");
 ```
 
 ## SDK修订记录
+
+**RW_SDK_V2.0.0_20261212** (2026.12.12)
+
+- 新增 Nordic 固件升级支持。
 
 **RW_SDK_V2.0.0_20261130** (2026.11.30)
 

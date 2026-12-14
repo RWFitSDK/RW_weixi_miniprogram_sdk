@@ -46,6 +46,7 @@ Page({
     compareModelEnabled: true,
     readingFirmwareInfo: false,
     upgrading: false,
+    verifying: false,
     progress: 0,
     statusText: "请选择厂家提供的升级文件",
   },
@@ -62,6 +63,8 @@ Page({
   },
 
   onUnload() {
+    this.unloaded = true;
+    if (this.data.verifying) wx.hideLoading();
     if (this.unsubscribe) this.unsubscribe();
     this.unsubscribe = null;
     if (wx.disableAlertBeforeUnload) wx.disableAlertBeforeUnload({});
@@ -187,6 +190,8 @@ Page({
 
   async startUpgrade() {
     if (this.data.upgrading) return;
+    const clickedAt = Date.now();
+    console.log(`[rwsdk-demo][OTA] click timestamp=${clickedAt}`);
     if (!this.data.connected) {
       wx.showToast({ title: "请先连接设备", icon: "none" });
       return;
@@ -219,7 +224,9 @@ Page({
     const confirmed = await confirmUpgrade(
       `文件：${file.fileName}\n当前设备：${this.data.currentDeviceModel}\n当前固件：${this.data.currentVersion}\n型号校验：${this.data.compareModelEnabled ? "已通过" : "已关闭"}\n\n升级期间请保持小程序前台、设备靠近且不要关闭蓝牙。`,
     );
-    if (!confirmed) return;
+    const confirmedAt = Date.now();
+    console.log(`[rwsdk-demo][OTA] ${confirmed ? "confirmed" : "cancelled"} timestamp=${confirmedAt} sinceClickMs=${confirmedAt - clickedAt}`);
+    if (!confirmed || this.unloaded) return;
 
     this.setData({ upgrading: true, progress: 0, statusText: "正在读取升级文件" });
     if (wx.setKeepScreenOn) wx.setKeepScreenOn({ keepScreenOn: true });
@@ -227,31 +234,56 @@ Page({
       wx.enableAlertBeforeUnload({ message: "固件正在升级，退出可能导致升级失败" });
     }
     try {
+      const readStart = Date.now();
       const firmware = await firmwareFiles.readFile(file.filePath);
+      if (this.unloaded) return;
+      const readMs = Date.now() - readStart;
       let lastProgress = -1;
-      this.setData({ statusText: "正在升级，请勿离开页面" });
+      const verifying = /\.zip$/i.test(file.fileName);
+      const uploadingText = "正在升级，请勿离开页面";
+      this.setData({ verifying, statusText: verifying ? "正在校验固件，请勿离开页面" : uploadingText });
+      if (verifying) wx.showLoading({ title: "正在校验固件", mask: true });
+      const sdkStart = Date.now();
+      console.log(`[rwsdk-demo][OTA] sdk-start timestamp=${sdkStart} fileBytes=${firmware.byteLength} readMs=${readMs} sinceConfirmMs=${sdkStart - confirmedAt}`);
       await sdk.upgradeFirmware(firmware, {
         onProgress: (value) => {
+          if (this.unloaded) return;
           const progress = Math.max(0, Math.min(100, Math.round(value * 100)));
           if (progress === lastProgress) return;
+          if (lastProgress <= 0 && progress > 0) {
+            const now = Date.now();
+            console.log(`[rwsdk-demo][OTA] first-progress timestamp=${now} progress=${progress}% sinceConfirmMs=${now - confirmedAt} sinceSdkMs=${now - sdkStart}`);
+          }
+          if (this.data.verifying) {
+            wx.hideLoading();
+            this.setData({ verifying: false, statusText: uploadingText, progress });
+          } else {
+            this.setData({ progress });
+          }
           lastProgress = progress;
-          this.setData({ progress });
         },
       });
-      this.setData({ progress: 100, statusText: "固件数据发送完成" });
+      if (this.unloaded) return;
+      if (this.data.verifying) wx.hideLoading();
+      this.setData({ verifying: false, progress: 100, statusText: "固件数据发送完成" });
       wx.showModal({
         title: "固件发送完成",
         content: "设备可能会自动重启或断开连接。请重新连接设备并读取固件版本，确认升级结果。",
         showCancel: false,
       });
     } catch (error) {
+      if (this.unloaded) return;
+      if (this.data.verifying) wx.hideLoading();
       const detail = error?.message || String(error);
-      this.setData({ statusText: `升级失败：${detail}` });
+      console.log(`[rwsdk-demo][OTA] failed sinceConfirmMs=${Date.now() - confirmedAt}`);
+      this.setData({ verifying: false, statusText: `升级失败：${detail}` });
       wx.showModal({ title: "升级失败", content: detail, showCancel: false });
     } finally {
-      this.setData({ upgrading: false });
-      if (wx.disableAlertBeforeUnload) wx.disableAlertBeforeUnload({});
-      if (wx.setKeepScreenOn) wx.setKeepScreenOn({ keepScreenOn: false });
+      if (!this.unloaded) {
+        this.setData({ upgrading: false, verifying: false });
+        if (wx.disableAlertBeforeUnload) wx.disableAlertBeforeUnload({});
+        if (wx.setKeepScreenOn) wx.setKeepScreenOn({ keepScreenOn: false });
+      }
     }
   },
 });
