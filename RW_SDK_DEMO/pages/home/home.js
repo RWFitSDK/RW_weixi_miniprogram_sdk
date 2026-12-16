@@ -4,7 +4,7 @@ const { formatTime } = require("../../utils/format");
 
 Page({
   data: {
-    demoVersion: "V1.1.1_261130",
+    demoVersion: "V1.1.2_261212",
     boundDevice: null,
     connectionState: "disconnected",
     healthCards: [],
